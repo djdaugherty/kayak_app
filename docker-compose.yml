@@ -1,0 +1,13 @@
+services:
+  eddyline:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: eddyline-kayak-app:latest
+    container_name: eddyline-kayak-app
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    restart: unless-stopped
