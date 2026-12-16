@@ -22,10 +22,10 @@ Or build and run directly:
 
 ```bash
 docker build -t eddyline-kayak-app .
-docker run --rm -p 3000:3000 eddyline-kayak-app
+docker run --rm -p 3001:3001 eddyline-kayak-app
 ```
 
-Open `http://localhost:3000` (health check at `http://localhost:3000/api/health`).
+Open `http://localhost:3001` (health check at `http://localhost:3001/api/health`).
 
 ## Local Development
 
