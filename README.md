@@ -5,6 +5,7 @@ Live whitewater river and creek conditions tracker built with Next.js (TypeScrip
 ## Features
 
 - **Live Flow Rates & 48-Hour Hydrographs**: Pulls real-time discharge (CFS) and stage height (ft) across 50 curated US rivers and creeks (including 28 in California across Pacific Northwest, Southeast, Rockies, California, and Northeast) via the USGS Water Data API, plus support for adding any custom 8-digit USGS gauge.
+- **Predictive Flow Trends & 10-Year Historical Context**: Computes 24h/48h trend projections on every card and table row, plus a 72-hour forecast curve with confidence band, seasonal percentile rank, and 12-month historical runnability profile in the detail drawer by blending recent USGS momentum, 10-year historical daily recession rates, and Open-Meteo precipitation.
 - **Local Weather & 3-Day Forecast**: Fetches live temperature, wind speed, precipitation probability, and 3-day outlooks for each waterway via Open-Meteo.
 - **Driving Distance & Time**: Calculates road distances and travel times via OSRM from any US city, state, ZIP code, or browser GPS location (with automatic road-factor fallback).
 - **Whitewater Class Levels & Filtering**: Filter by region, river vs. creek, class level (I–V), flow runnability (Optimal / Runnable), search terms, and saved favorites; switch between Cards and Compact Table views.

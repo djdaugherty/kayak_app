@@ -1386,6 +1386,247 @@ a {
 }
 
 /* ==========================================================================
+   Predictive Flow Trends & Seasonal Profile
+   ========================================================================== */
+
+.trend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  font-size: 12px;
+}
+
+.trend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.trend-rising {
+  background-color: var(--status-high-bg);
+  color: var(--status-high-text);
+}
+
+.trend-dropping {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.trend-steady {
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.trend-outlook {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-swatch {
+  width: 14px;
+  height: 2px;
+  display: inline-block;
+  border-radius: 2px;
+}
+
+.swatch-observed {
+  background-color: var(--accent);
+}
+
+.swatch-predicted {
+  border-top: 2px dashed var(--status-low);
+  height: 0;
+}
+
+.swatch-median {
+  border-top: 2px dotted var(--text-muted);
+  height: 0;
+}
+
+.forecast-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.forecast-insight {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.forecast-insight-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.forecast-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.confidence-pill {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.conf-high {
+  background-color: var(--status-optimal-bg);
+  color: var(--status-optimal-text);
+}
+
+.conf-medium {
+  background-color: var(--status-low-bg);
+  color: var(--status-low-text);
+}
+
+.conf-low {
+  background-color: var(--status-too-low-bg);
+  color: var(--status-too-low-text);
+}
+
+.forecast-insight-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.forecast-method {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.forecast-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.detail-kv-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.monthly-box {
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.monthly-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.monthly-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  height: 76px;
+  align-items: end;
+}
+
+.month-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  cursor: pointer;
+}
+
+.month-bar-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+  overflow: hidden;
+}
+
+.month-bar-fill {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  transition: height 0.25s ease, opacity 0.15s ease;
+}
+
+.bar-current {
+  background-color: var(--accent);
+}
+
+.bar-runnable {
+  background-color: var(--status-optimal);
+  opacity: 0.72;
+}
+
+.bar-other {
+  background-color: var(--text-muted);
+  opacity: 0.35;
+}
+
+.month-col:hover .month-bar-fill {
+  opacity: 1;
+}
+
+.month-label {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.month-col.is-current .month-label {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+/* ==========================================================================
    Responsive Breakpoints
    ========================================================================== */
 
@@ -1414,7 +1655,8 @@ a {
     grid-template-columns: 1fr;
   }
 
-  .forecast-grid {
+  .forecast-grid,
+  .forecast-stats-row {
     grid-template-columns: 1fr;
   }
 

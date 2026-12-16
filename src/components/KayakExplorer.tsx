@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
   Car,
   Compass,
   LayoutGrid,
@@ -24,6 +27,7 @@ import type {
   RiverCondition,
   RiverDefinition,
   RiversApiResponse,
+  TrendDirection,
   UserLocation,
   WaterwayType,
 } from "@/lib/types";
@@ -38,9 +42,10 @@ interface KayakExplorerProps {
   initialFetchedAt: string;
 }
 
-type SortKey = "distance" | "status" | "flow" | "class" | "name";
+type SortKey = "distance" | "status" | "forecast" | "flow" | "class" | "name";
 type RegionFilter = "All" | "Favorites" | Region;
 type StatusFilter = "all" | "runnable" | "optimal";
+type TrendFilter = "all" | TrendDirection;
 type ClassFilter = "all" | "2" | "3" | "4" | "5";
 type ViewMode = "grid" | "table";
 
@@ -60,6 +65,12 @@ const STORAGE_THEME_KEY = "eddyline-theme";
 
 function isRunnable(status: FlowStatus): boolean {
   return status === "optimal" || status === "low" || status === "high";
+}
+
+function TrendIcon({ direction }: { direction: TrendDirection }) {
+  if (direction === "rising") return <ArrowUpRight size={13} aria-hidden="true" />;
+  if (direction === "dropping") return <ArrowDownRight size={13} aria-hidden="true" />;
+  return <ArrowRight size={13} aria-hidden="true" />;
 }
 
 export function KayakExplorer({
@@ -84,6 +95,7 @@ export function KayakExplorer({
   const [typeFilter, setTypeFilter] = useState<"all" | WaterwayType>("all");
   const [classFilter, setClassFilter] = useState<ClassFilter>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [trendFilter, setTrendFilter] = useState<TrendFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("distance");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
@@ -356,6 +368,9 @@ export function KayakExplorer({
       }
       if (statusFilter === "optimal" && r.flow.status !== "optimal") return false;
       if (statusFilter === "runnable" && !isRunnable(r.flow.status)) return false;
+      if (trendFilter !== "all" && r.flow.prediction?.direction !== trendFilter) {
+        return false;
+      }
       if (q) {
         const hay = `${r.name} ${r.section} ${r.state} ${r.region} ${r.usgsSiteId} ${r.waterwayType}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -373,6 +388,15 @@ export function KayakExplorer({
         case "status": {
           const diff = STATUS_RANK[a.flow.status] - STATUS_RANK[b.flow.status];
           if (diff !== 0) return diff;
+          return (
+            (a.drive?.distanceMiles ?? Number.MAX_SAFE_INTEGER) -
+            (b.drive?.distanceMiles ?? Number.MAX_SAFE_INTEGER)
+          );
+        }
+        case "forecast": {
+          const rankA = STATUS_RANK[a.flow.prediction?.projectedStatus48h ?? a.flow.status];
+          const rankB = STATUS_RANK[b.flow.prediction?.projectedStatus48h ?? b.flow.status];
+          if (rankA !== rankB) return rankA - rankB;
           return (
             (a.drive?.distanceMiles ?? Number.MAX_SAFE_INTEGER) -
             (b.drive?.distanceMiles ?? Number.MAX_SAFE_INTEGER)
@@ -397,6 +421,7 @@ export function KayakExplorer({
     typeFilter,
     classFilter,
     statusFilter,
+    trendFilter,
     searchQuery,
     sortBy,
   ]);
@@ -677,6 +702,19 @@ export function KayakExplorer({
                 <option value="runnable">Runnable Only</option>
                 <option value="optimal">Optimal Flow Only</option>
               </select>
+
+              <select
+                id="trend-filter-select"
+                className="select-input"
+                value={trendFilter}
+                onChange={(e) => setTrendFilter(e.target.value as TrendFilter)}
+                aria-label="Filter by predictive flow trend"
+              >
+                <option value="all">All Trends</option>
+                <option value="rising">Rising</option>
+                <option value="steady">Steady</option>
+                <option value="dropping">Dropping</option>
+              </select>
             </div>
 
             <select
@@ -687,7 +725,8 @@ export function KayakExplorer({
               aria-label="Sort waterways"
             >
               <option value="distance">Sort: Driving Distance</option>
-              <option value="status">Sort: Best Flow First</option>
+              <option value="status">Sort: Best Flow Now</option>
+              <option value="forecast">Sort: Best 48h Outlook</option>
               <option value="flow">Sort: Highest Flow (CFS)</option>
               <option value="class">Sort: Highest Class</option>
               <option value="name">Sort: Name (A–Z)</option>
@@ -706,7 +745,7 @@ export function KayakExplorer({
           <div className="empty-state">
             <Waves size={28} />
             <strong>No matching rivers or creeks</strong>
-            <span>Try broadening your class, flow status, or region filters.</span>
+            <span>Try broadening your class, flow status, trend, or region filters.</span>
             <button
               type="button"
               className="btn"
@@ -715,6 +754,7 @@ export function KayakExplorer({
                 setTypeFilter("all");
                 setClassFilter("all");
                 setStatusFilter("all");
+                setTrendFilter("all");
                 setSearchQuery("");
               }}
             >
@@ -725,6 +765,7 @@ export function KayakExplorer({
           <section className="rivers-grid" aria-label="Waterways list">
             {visibleRivers.map((river) => {
               const isFav = favorites.includes(river.id);
+              const pred = river.flow.prediction;
               return (
                 <article
                   key={river.id}
@@ -793,6 +834,28 @@ export function KayakExplorer({
                       status={river.flow.status}
                       thresholds={river.thresholds}
                     />
+
+                    {pred && (
+                      <div className="trend-row" title={pred.summary}>
+                        <span className={`trend-chip trend-${pred.direction} mono`}>
+                          <TrendIcon direction={pred.direction} />
+                          {pred.direction === "rising"
+                            ? "Rising"
+                            : pred.direction === "dropping"
+                              ? "Dropping"
+                              : "Steady"}
+                          {pred.ratePctPerDay !== 0 &&
+                            ` ${pred.ratePctPerDay > 0 ? "+" : ""}${pred.ratePctPerDay}%/d`}
+                        </span>
+                        <span className="trend-outlook mono">
+                          48h:{" "}
+                          <strong style={{ color: "var(--text-primary)" }}>
+                            {formatFlowValue(pred.projected48h, river.flow.unit)}
+                          </strong>{" "}
+                          · {pred.summary}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="card-metrics">
@@ -849,74 +912,94 @@ export function KayakExplorer({
                   <th>Waterway &amp; Section</th>
                   <th>Class</th>
                   <th>Live Flow</th>
+                  <th>48h Trend</th>
                   <th>Status</th>
                   <th>Weather</th>
                   <th>Drive from {origin.label}</th>
                 </tr>
               </thead>
               <tbody>
-                {visibleRivers.map((river) => (
-                  <tr
-                    key={river.id}
-                    onClick={() => setSelectedRiverId(river.id)}
-                  >
-                    <td>
-                      <div className="table-name">
-                        {river.name}{" "}
-                        <span className="type-tag" style={{ marginLeft: 4 }}>
-                          {river.waterwayType}
-                        </span>
-                      </div>
-                      <div className="table-sub">
-                        {river.section} · {river.state} · USGS #{river.usgsSiteId}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="class-badge">Class {river.classLevel}</span>
-                    </td>
-                    <td className="mono">
-                      <strong>
-                        {formatFlowValue(river.flow.primaryValue, river.flow.unit)}{" "}
-                        {river.flow.unit.toUpperCase()}
-                      </strong>
-                      {river.flow.unit === "cfs" &&
-                        river.flow.gaugeHeightFt !== null && (
-                          <div className="table-sub">
-                            {river.flow.gaugeHeightFt.toFixed(2)} ft
-                          </div>
-                        )}
-                    </td>
-                    <td>
-                      <span className={`status-badge status-${river.flow.status}`}>
-                        <span className={`dot dot-${river.flow.status}`} />
-                        {statusLabel(river.flow.status)}
-                      </span>
-                    </td>
-                    <td>
-                      {river.weather ? (
-                        <div className="metric-pair">
-                          <WeatherIcon code={river.weather.weatherCode} size={14} />
-                          <strong className="mono">{river.weather.tempF}°F</strong>
-                          <span className="table-sub">{river.weather.condition}</span>
-                        </div>
-                      ) : (
-                        <span className="table-sub">—</span>
-                      )}
-                    </td>
-                    <td className="mono">
-                      {river.drive ? (
-                        <>
-                          <strong>{river.drive.distanceMiles.toLocaleString()} mi</strong>{" "}
-                          <span className="table-sub">
-                            ({formatDriveDuration(river.drive.durationMinutes)})
+                {visibleRivers.map((river) => {
+                  const pred = river.flow.prediction;
+                  return (
+                    <tr
+                      key={river.id}
+                      onClick={() => setSelectedRiverId(river.id)}
+                    >
+                      <td>
+                        <div className="table-name">
+                          {river.name}{" "}
+                          <span className="type-tag" style={{ marginLeft: 4 }}>
+                            {river.waterwayType}
                           </span>
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        </div>
+                        <div className="table-sub">
+                          {river.section} · {river.state} · USGS #{river.usgsSiteId}
+                        </div>
+                      </td>
+                      <td>
+                        <span className="class-badge">Class {river.classLevel}</span>
+                      </td>
+                      <td className="mono">
+                        <strong>
+                          {formatFlowValue(river.flow.primaryValue, river.flow.unit)}{" "}
+                          {river.flow.unit.toUpperCase()}
+                        </strong>
+                        {river.flow.unit === "cfs" &&
+                          river.flow.gaugeHeightFt !== null && (
+                            <div className="table-sub">
+                              {river.flow.gaugeHeightFt.toFixed(2)} ft
+                            </div>
+                          )}
+                      </td>
+                      <td className="mono">
+                        {pred ? (
+                          <div>
+                            <span className={`trend-chip trend-${pred.direction}`}>
+                              <TrendIcon direction={pred.direction} />
+                              {formatFlowValue(pred.projected48h, river.flow.unit)}{" "}
+                              {river.flow.unit.toUpperCase()}
+                            </span>
+                            <div className="table-sub" style={{ marginTop: 3 }}>
+                              {pred.summary}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="table-sub">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`status-badge status-${river.flow.status}`}>
+                          <span className={`dot dot-${river.flow.status}`} />
+                          {statusLabel(river.flow.status)}
+                        </span>
+                      </td>
+                      <td>
+                        {river.weather ? (
+                          <div className="metric-pair">
+                            <WeatherIcon code={river.weather.weatherCode} size={14} />
+                            <strong className="mono">{river.weather.tempF}°F</strong>
+                            <span className="table-sub">{river.weather.condition}</span>
+                          </div>
+                        ) : (
+                          <span className="table-sub">—</span>
+                        )}
+                      </td>
+                      <td className="mono">
+                        {river.drive ? (
+                          <>
+                            <strong>{river.drive.distanceMiles.toLocaleString()} mi</strong>{" "}
+                            <span className="table-sub">
+                              ({formatDriveDuration(river.drive.durationMinutes)})
+                            </span>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </section>

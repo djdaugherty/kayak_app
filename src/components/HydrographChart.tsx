@@ -2,18 +2,35 @@
 
 import { useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
-import type { FlowThresholds, FlowUnit, HydrographPoint } from "@/lib/types";
-import { formatFlowValue } from "./FlowBar";
+import type {
+  DetailedForecast,
+  FlowThresholds,
+  FlowUnit,
+  HydrographPoint,
+} from "@/lib/types";
+import { formatFlowValue, statusLabel } from "./FlowBar";
 
 interface HydrographChartProps {
   points: HydrographPoint[];
+  forecast: DetailedForecast | null;
   unit: FlowUnit;
   thresholds: FlowThresholds;
   loading: boolean;
 }
 
+interface UnifiedPoint {
+  time: string;
+  value: number;
+  kind: "observed" | "predicted";
+  hoursAhead?: number;
+  low?: number;
+  high?: number;
+  status?: string;
+}
+
 export function HydrographChart({
   points,
+  forecast,
   unit,
   thresholds,
   loading,
@@ -24,14 +41,15 @@ export function HydrographChart({
     return (
       <div className="hydrograph-box">
         <div className="hydrograph-meta">
-          <span>Loading 48-hour USGS hydrograph…</span>
+          <span>Loading 48-hour hydrograph &amp; 10-year historical forecast…</span>
         </div>
-        <div style={{ height: 148 }} />
+        <div style={{ height: 168 }} />
       </div>
     );
   }
 
-  if (points.length < 2) {
+  const forecastPts = forecast?.forecastPoints ?? [];
+  if (points.length < 2 && forecastPts.length === 0) {
     return (
       <div className="hydrograph-box">
         <div className="hydrograph-meta">
@@ -41,45 +59,125 @@ export function HydrographChart({
     );
   }
 
-  const values = points.map((p) => p.value);
-  const minVal = Math.min(...values);
-  const maxVal = Math.max(...values);
-  const firstVal = values[0];
-  const lastVal = values[values.length - 1];
-  const delta = lastVal - firstVal;
-  const pctChange = firstVal > 0 ? (delta / firstVal) * 100 : 0;
+  const unified: UnifiedPoint[] = [
+    ...points.map((p) => ({
+      time: p.time,
+      value: p.value,
+      kind: "observed" as const,
+    })),
+    ...forecastPts.map((fp) => ({
+      time: fp.time,
+      value: fp.value,
+      kind: "predicted" as const,
+      hoursAhead: fp.hoursAhead,
+      low: fp.low,
+      high: fp.high,
+      status: statusLabel(fp.status),
+    })),
+  ];
 
-  let trend: "rising" | "dropping" | "steady" = "steady";
-  if (pctChange > 4) trend = "rising";
-  else if (pctChange < -4) trend = "dropping";
+  const obsCount = points.length;
+  const timesMs = unified.map((p) => Date.parse(p.time));
+  const minT = Math.min(...timesMs);
+  const maxT = Math.max(...timesMs);
+  const spanT = Math.max(1, maxT - minT);
+
+  const seasonalMedian = forecast?.seasonal?.median ?? null;
+  const allVals = [
+    ...unified.map((p) => p.value),
+    ...forecastPts.map((p) => p.low),
+    ...forecastPts.map((p) => p.high),
+    ...(seasonalMedian !== null ? [seasonalMedian] : []),
+  ];
+  const minVal = Math.min(...allVals);
+  const maxVal = Math.max(...allVals);
 
   const yMin = Math.max(0, Math.min(minVal, thresholds.optimalLow) * 0.85);
   const yMax = Math.max(maxVal * 1.12, thresholds.optimalHigh * 1.05, yMin + 1);
 
-  const width = 480;
-  const height = 140;
+  const width = 488;
+  const height = 160;
   const padX = 6;
-  const padY = 10;
+  const padY = 12;
   const innerW = width - padX * 2;
   const innerH = height - padY * 2;
 
-  const toX = (i: number) => padX + (i / (points.length - 1)) * innerW;
+  const toX = (ms: number) => padX + ((ms - minT) / spanT) * innerW;
   const toY = (v: number) =>
     padY + innerH - ((v - yMin) / (yMax - yMin)) * innerH;
 
-  const linePath = points
-    .map((p, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(p.value).toFixed(1)}`)
+  // Observed polyline & area
+  const obsPath = points
+    .map(
+      (p, i) =>
+        `${i === 0 ? "M" : "L"}${toX(Date.parse(p.time)).toFixed(1)},${toY(
+          p.value
+        ).toFixed(1)}`
+    )
     .join(" ");
 
-  const areaPath = `${linePath} L${toX(points.length - 1).toFixed(1)},${(
-    padY + innerH
-  ).toFixed(1)} L${toX(0).toFixed(1)},${(padY + innerH).toFixed(1)} Z`;
+  const obsArea =
+    points.length > 1
+      ? `${obsPath} L${toX(Date.parse(points[points.length - 1].time)).toFixed(
+          1
+        )},${(padY + innerH).toFixed(1)} L${toX(Date.parse(points[0].time)).toFixed(
+          1
+        )},${(padY + innerH).toFixed(1)} Z`
+      : "";
+
+  // Forecast polyline & confidence polygon anchored at the last observed point
+  const anchorObs = points[points.length - 1];
+  const predSeries: Array<{ ms: number; value: number; low: number; high: number }> = [];
+  if (anchorObs && forecastPts.length > 0) {
+    predSeries.push({
+      ms: Date.parse(anchorObs.time),
+      value: anchorObs.value,
+      low: anchorObs.value,
+      high: anchorObs.value,
+    });
+  }
+  for (const fp of forecastPts) {
+    predSeries.push({
+      ms: Date.parse(fp.time),
+      value: fp.value,
+      low: fp.low,
+      high: fp.high,
+    });
+  }
+
+  const predPath = predSeries
+    .map(
+      (p, i) =>
+        `${i === 0 ? "M" : "L"}${toX(p.ms).toFixed(1)},${toY(p.value).toFixed(1)}`
+    )
+    .join(" ");
+
+  const confidencePolygon =
+    predSeries.length > 1
+      ? [
+          ...predSeries.map((p) => `${toX(p.ms).toFixed(1)},${toY(p.high).toFixed(1)}`),
+          ...[...predSeries]
+            .reverse()
+            .map((p) => `${toX(p.ms).toFixed(1)},${toY(p.low).toFixed(1)}`),
+        ].join(" ")
+      : "";
+
+  const nowX = anchorObs ? toX(Date.parse(anchorObs.time)) : padX;
 
   const optTop = Math.max(padY, Math.min(padY + innerH, toY(thresholds.optimalHigh)));
   const optBot = Math.max(padY, Math.min(padY + innerH, toY(thresholds.optimalLow)));
+  const medianY =
+    seasonalMedian !== null
+      ? Math.max(padY, Math.min(padY + innerH, toY(seasonalMedian)))
+      : null;
 
-  const activePoint = hoverIdx !== null ? points[hoverIdx] : points[points.length - 1];
-  const activeIdx = hoverIdx !== null ? hoverIdx : points.length - 1;
+  const defaultIdx = obsCount > 0 ? obsCount - 1 : unified.length - 1;
+  const activeIdx = hoverIdx !== null ? hoverIdx : defaultIdx;
+  const activePt = unified[activeIdx] ?? unified[unified.length - 1];
+  const activeX = toX(Date.parse(activePt.time));
+  const activeY = toY(activePt.value);
+
+  const direction = forecast?.direction ?? "steady";
 
   const formatShortTime = (iso: string) => {
     try {
@@ -99,21 +197,41 @@ export function HydrographChart({
       <div className="hydrograph-meta">
         <span className="mono">
           <strong>
-            {formatFlowValue(activePoint.value, unit)} {unit.toUpperCase()}
+            {formatFlowValue(activePt.value, unit)} {unit.toUpperCase()}
           </strong>{" "}
-          · {formatShortTime(activePoint.time)}
+          {activePt.kind === "predicted" ? (
+            <span style={{ color: "var(--status-low-text)" }}>
+              (Est +{activePt.hoursAhead}h
+              {activePt.low !== undefined && activePt.high !== undefined
+                ? ` · ${formatFlowValue(activePt.low, unit)}–${formatFlowValue(
+                    activePt.high,
+                    unit
+                  )}`
+                : ""}
+              )
+            </span>
+          ) : (
+            <span>· Observed</span>
+          )}{" "}
+          · {formatShortTime(activePt.time)}
         </span>
+
         <span
           className="mono"
           style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
         >
-          {trend === "rising" && <ArrowUpRight size={14} color="var(--status-high-text)" />}
-          {trend === "dropping" && <ArrowDownRight size={14} color="var(--accent-text)" />}
-          {trend === "steady" && <ArrowRight size={14} color="var(--text-muted)" />}
-          {trend === "rising" ? "Rising" : trend === "dropping" ? "Dropping" : "Steady"} (
-          {delta >= 0 ? "+" : ""}
-          {unit === "ft" ? delta.toFixed(2) : Math.round(delta).toLocaleString()}{" "}
-          {unit.toUpperCase()} / 48h)
+          {direction === "rising" && (
+            <ArrowUpRight size={14} color="var(--status-high-text)" />
+          )}
+          {direction === "dropping" && (
+            <ArrowDownRight size={14} color="var(--accent-text)" />
+          )}
+          {direction === "steady" && (
+            <ArrowRight size={14} color="var(--text-muted)" />
+          )}
+          {forecast
+            ? `72h: ${formatFlowValue(forecast.projected72h, unit)} ${unit.toUpperCase()}`
+            : direction}
         </span>
       </div>
 
@@ -121,21 +239,27 @@ export function HydrographChart({
         viewBox={`0 0 ${width} ${height}`}
         className="hydrograph-svg"
         role="img"
-        aria-label="48-hour river flow hydrograph"
+        aria-label="48-hour observed hydrograph and 72-hour predictive flow trend"
         onMouseLeave={() => setHoverIdx(null)}
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const relX = (e.clientX - rect.left) / rect.width;
-          const idx = Math.max(
-            0,
-            Math.min(points.length - 1, Math.round(relX * (points.length - 1)))
-          );
-          setHoverIdx(idx);
+          const targetMs = minT + Math.max(0, Math.min(1, relX)) * spanT;
+          let closest = 0;
+          let best = Infinity;
+          for (let i = 0; i < timesMs.length; i++) {
+            const d = Math.abs(timesMs[i] - targetMs);
+            if (d < best) {
+              best = d;
+              closest = i;
+            }
+          }
+          setHoverIdx(closest);
         }}
       >
         <defs>
           <linearGradient id="hydroFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.28" />
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.26" />
             <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.02" />
           </linearGradient>
         </defs>
@@ -152,7 +276,7 @@ export function HydrographChart({
           />
         )}
 
-        {/* Horizontal guide lines */}
+        {/* Horizontal grid lines */}
         <line
           x1={padX}
           y1={padY}
@@ -177,42 +301,113 @@ export function HydrographChart({
           stroke="var(--border-default)"
         />
 
-        <path d={areaPath} fill="url(#hydroFill)" />
-        <path
-          d={linePath}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {/* 10-year historical seasonal median reference line */}
+        {medianY !== null && (
+          <line
+            x1={padX}
+            y1={medianY}
+            x2={width - padX}
+            y2={medianY}
+            stroke="var(--text-muted)"
+            strokeOpacity="0.55"
+            strokeDasharray="2 4"
+            strokeWidth="1.2"
+          />
+        )}
 
-        {/* Active hover indicator */}
+        {/* Observed 48h area + line */}
+        {obsArea && <path d={obsArea} fill="url(#hydroFill)" />}
+        {obsPath && (
+          <path
+            d={obsPath}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Forecast confidence envelope + dashed 72h curve */}
+        {confidencePolygon && (
+          <polygon
+            points={confidencePolygon}
+            fill="var(--status-low)"
+            fillOpacity="0.16"
+          />
+        )}
+        {predPath && (
+          <path
+            d={predPath}
+            fill="none"
+            stroke="var(--status-low)"
+            strokeWidth="2.1"
+            strokeDasharray="5 4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {/* Vertical NOW separator */}
+        {obsCount > 0 && forecastPts.length > 0 && (
+          <>
+            <line
+              x1={nowX}
+              y1={padY}
+              x2={nowX}
+              y2={padY + innerH}
+              stroke="var(--border-strong)"
+              strokeWidth="1"
+            />
+            <text
+              x={nowX + 4}
+              y={padY + 9}
+              fill="var(--text-muted)"
+              fontSize="9"
+              fontFamily="var(--font-mono), monospace"
+            >
+              NOW
+            </text>
+          </>
+        )}
+
+        {/* Active hover crosshair */}
         <line
-          x1={toX(activeIdx)}
+          x1={activeX}
           y1={padY}
-          x2={toX(activeIdx)}
+          x2={activeX}
           y2={padY + innerH}
           stroke="var(--border-strong)"
           strokeDasharray="2 2"
         />
         <circle
-          cx={toX(activeIdx)}
-          cy={toY(activePoint.value)}
+          cx={activeX}
+          cy={activeY}
           r="4.5"
-          fill="var(--accent)"
+          fill={activePt.kind === "predicted" ? "var(--status-low)" : "var(--accent)"}
           stroke="var(--bg-surface)"
           strokeWidth="2"
         />
       </svg>
 
-      <div className="hydrograph-meta mono" style={{ fontSize: 11 }}>
-        <span>48h Low: {formatFlowValue(minVal, unit)}</span>
-        <span>
-          Optimal Band: {formatFlowValue(thresholds.optimalLow, unit)}–
-          {formatFlowValue(thresholds.optimalHigh, unit)}
+      <div className="chart-legend mono">
+        <span className="legend-item">
+          <span className="legend-swatch swatch-observed" />
+          Observed 48h
         </span>
-        <span>48h High: {formatFlowValue(maxVal, unit)}</span>
+        {forecastPts.length > 0 && (
+          <span className="legend-item">
+            <span className="legend-swatch swatch-predicted" />
+            Predicted 72h (±band)
+          </span>
+        )}
+        {seasonalMedian !== null && (
+          <span className="legend-item">
+            <span className="legend-swatch swatch-median" />
+            {forecast?.seasonal?.yearsAnalyzed}yr Median:{" "}
+            {formatFlowValue(seasonalMedian, unit)}
+          </span>
+        )}
       </div>
     </div>
   );

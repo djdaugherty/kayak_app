@@ -11,9 +11,16 @@ import {
   Wind,
   X,
 } from "lucide-react";
-import type { HydrographPoint, RiverCondition, UserLocation } from "@/lib/types";
+import type {
+  DetailedForecast,
+  HydrographPoint,
+  RiverCondition,
+  RiverHistoryResponse,
+  UserLocation,
+} from "@/lib/types";
 import { FlowBar, formatFlowValue, statusLabel } from "./FlowBar";
 import { HydrographChart } from "./HydrographChart";
+import { SeasonalProfileChart } from "./SeasonalProfileChart";
 import { WeatherIcon } from "./WeatherIcon";
 
 interface RiverDetailDrawerProps {
@@ -39,11 +46,14 @@ export function RiverDetailDrawer({
   const [historyState, setHistoryState] = useState<{
     key: string | null;
     points: HydrographPoint[];
-  }>({ key: null, points: [] });
+    forecast: DetailedForecast | null;
+  }>({ key: null, points: [], forecast: null });
 
   const currentKey = river ? `${river.usgsSiteId}:${river.flowUnit}` : null;
   const history =
     currentKey && historyState.key === currentKey ? historyState.points : [];
+  const forecast =
+    currentKey && historyState.key === currentKey ? historyState.forecast : null;
   const loadingHistory = Boolean(currentKey && historyState.key !== currentKey);
 
   useEffect(() => {
@@ -51,16 +61,30 @@ export function RiverDetailDrawer({
     let cancelled = false;
 
     const param = river.flowUnit === "ft" ? "00065" : "00060";
-    fetch(`/api/rivers/${river.usgsSiteId}/history?param=${param}`)
-      .then((r) => (r.ok ? r.json() : { points: [] }))
-      .then((data: { points?: HydrographPoint[] }) => {
+    const qs = new URLSearchParams({
+      param,
+      lat: String(river.lat),
+      lon: String(river.lon),
+      min: String(river.thresholds.minRunnable),
+      optLow: String(river.thresholds.optimalLow),
+      optHigh: String(river.thresholds.optimalHigh),
+      high: String(river.thresholds.highWater),
+    });
+
+    fetch(`/api/rivers/${river.usgsSiteId}/history?${qs.toString()}`)
+      .then((r) => (r.ok ? r.json() : { points: [], forecast: null }))
+      .then((data: Partial<RiverHistoryResponse>) => {
         if (!cancelled) {
-          setHistoryState({ key: currentKey, points: data.points ?? [] });
+          setHistoryState({
+            key: currentKey,
+            points: data.points ?? [],
+            forecast: data.forecast ?? null,
+          });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setHistoryState({ key: currentKey, points: [] });
+          setHistoryState({ key: currentKey, points: [], forecast: null });
         }
       });
 
@@ -129,10 +153,10 @@ export function RiverDetailDrawer({
         </div>
 
         <div className="drawer-body">
-          {/* Live Flow & Range */}
+          {/* Live Flow & Predictive 72h Hydrograph */}
           <section className="drawer-section">
             <div className="section-heading">
-              <span>Live USGS Gauge #{river.usgsSiteId}</span>
+              <span>Live USGS Gauge #{river.usgsSiteId} &amp; 72h Forecast</span>
               <span className={`status-badge status-${river.flow.status}`}>
                 <span className={`dot dot-${river.flow.status}`} />
                 {statusLabel(river.flow.status)}
@@ -176,6 +200,14 @@ export function RiverDetailDrawer({
 
             <HydrographChart
               points={history}
+              forecast={forecast}
+              unit={river.flow.unit}
+              thresholds={river.thresholds}
+              loading={loadingHistory}
+            />
+
+            <SeasonalProfileChart
+              forecast={forecast}
               unit={river.flow.unit}
               thresholds={river.thresholds}
               loading={loadingHistory}
@@ -186,7 +218,7 @@ export function RiverDetailDrawer({
           {river.weather && (
             <section className="drawer-section">
               <div className="section-heading">
-                <span>Local Weather & 3-Day Outlook</span>
+                <span>Local Weather &amp; 3-Day Outlook</span>
                 <span className="mono">
                   Now {river.weather.tempF}°F · {river.weather.condition}
                 </span>
@@ -210,7 +242,8 @@ export function RiverDetailDrawer({
                     style={{ display: "flex", alignItems: "center", gap: 6 }}
                   >
                     <Droplets size={14} />
-                    {river.weather.highF}° / {river.weather.lowF}° · {river.weather.precipChance}%
+                    {river.weather.highF}° / {river.weather.lowF}° ·{" "}
+                    {river.weather.precipChance}%
                   </div>
                 </div>
               </div>
@@ -234,7 +267,8 @@ export function RiverDetailDrawer({
                       {day.tempMaxF}° / {day.tempMinF}°
                     </div>
                     <div className="forecast-cond">
-                      {day.condition} · {day.precipChance}% rain
+                      {day.condition} · {day.precipChance}%
+                      {day.precipInches > 0 ? ` (${day.precipInches}")` : ""}
                     </div>
                   </div>
                 ))}
@@ -245,7 +279,7 @@ export function RiverDetailDrawer({
           {/* Driving & Run Beta */}
           <section className="drawer-section">
             <div className="section-heading">
-              <span>Access & Run Beta</span>
+              <span>Access &amp; Run Beta</span>
               {river.drive && (
                 <span className="mono">
                   {river.drive.source === "osrm" ? "Road route" : "Estimated road"}
@@ -271,7 +305,7 @@ export function RiverDetailDrawer({
                 </div>
               </div>
               <div className="detail-kv">
-                <div className="detail-kv-label">Length & Gradient</div>
+                <div className="detail-kv-label">Length &amp; Gradient</div>
                 <div className="detail-kv-val mono">
                   {river.lengthMiles} mi · {river.gradientFpm} ft/mi
                 </div>

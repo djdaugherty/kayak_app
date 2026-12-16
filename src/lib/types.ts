@@ -17,6 +17,10 @@ export type FlowStatus =
   | "flood"
   | "unknown";
 
+export type TrendDirection = "rising" | "steady" | "dropping";
+
+export type ForecastConfidence = "high" | "medium" | "low";
+
 export type ClassLevel =
   | "I-II"
   | "II"
@@ -59,6 +63,17 @@ export interface RiverDefinition {
   isCustom?: boolean;
 }
 
+export interface FlowPredictionSummary {
+  direction: TrendDirection;
+  ratePctPerDay: number;
+  projected24h: number;
+  projected48h: number;
+  projectedStatus24h: FlowStatus;
+  projectedStatus48h: FlowStatus;
+  confidence: ForecastConfidence;
+  summary: string;
+}
+
 export interface FlowReading {
   cfs: number | null;
   gaugeHeightFt: number | null;
@@ -67,6 +82,7 @@ export interface FlowReading {
   status: FlowStatus;
   observedAt: string | null;
   source: "usgs-live" | "unavailable";
+  prediction: FlowPredictionSummary | null;
 }
 
 export interface DailyForecast {
@@ -76,6 +92,7 @@ export interface DailyForecast {
   tempMaxF: number;
   tempMinF: number;
   precipChance: number;
+  precipInches: number;
 }
 
 export interface WeatherData {
@@ -112,6 +129,61 @@ export interface UserLocation {
 export interface HydrographPoint {
   time: string;
   value: number;
+}
+
+export interface ForecastPoint {
+  time: string;
+  hoursAhead: number;
+  value: number;
+  low: number;
+  high: number;
+  status: FlowStatus;
+}
+
+export interface SeasonalStats {
+  yearsAnalyzed: number;
+  sampleCount: number;
+  median: number;
+  p25: number;
+  p75: number;
+  p10: number;
+  p90: number;
+  currentPercentile: number | null;
+  ratioToMedian: number | null;
+  typical7DayChangePct: number;
+  empiricalRecessionPctPerDay: number;
+}
+
+export interface MonthlyProfile {
+  month: number; // 0..11
+  label: string;
+  median: number | null;
+  p25: number | null;
+  p75: number | null;
+  runnablePct: number;
+}
+
+export interface DetailedForecast {
+  direction: TrendDirection;
+  confidence: ForecastConfidence;
+  projected24h: number;
+  projected48h: number;
+  projected72h: number;
+  projectedStatus48h: FlowStatus;
+  projectedStatus72h: FlowStatus;
+  insight: string;
+  methodology: string;
+  forecastPoints: ForecastPoint[];
+  seasonal: SeasonalStats | null;
+  monthlyProfile: MonthlyProfile[];
+}
+
+export interface RiverHistoryResponse {
+  siteId: string;
+  param: "00060" | "00065";
+  unit: FlowUnit;
+  points: HydrographPoint[];
+  forecast: DetailedForecast | null;
 }
 
 export interface RiversApiResponse {
