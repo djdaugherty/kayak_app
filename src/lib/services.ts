@@ -96,10 +96,10 @@ export async function fetchUsgsBatch(
     const monitoringIds = uniqueIds.map((id) => `USGS-${id}`).join(",");
     const url = `${USGS_API_BASE}/collections/latest-continuous/items?f=json&monitoring_location_id=${encodeURIComponent(
       monitoringIds
-    )}&parameter_code=00060,00065&limit=300`;
+    )}&parameter_code=00060,00065&limit=500`;
 
     const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "EddyLine-KayakApp/0.1" },
+      headers: { Accept: "application/json", "User-Agent": "EddyLine-KayakApp/0.2" },
       signal: AbortSignal.timeout(12000),
       cache: "no-store",
     });
